@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafeRoute-SLA — Two-Wheeler Conflict-Aware Routing</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+    aside {
+      width: 370px;
+      min-width: 370px;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      gap: 16px;
+      overflow-y: auto;
+    }
+    #map { flex: 1; height: 100%; background: #f1f5f9; }
+    .header h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .header p { font-size: 12.5px; color: #475569; margin-top: 4px; line-height: 1.4; }
+    .meta-strip {
+      font-size: 11.5px;
+      color: #64748b;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #64748b;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .control-block { display: flex; flex-direction: column; gap: 6px; }
+    input[type="range"] { width: 100%; accent-color: #0f172a; cursor: pointer; }
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .segmented button {
+      border: none;
+      background: #ffffff;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #334155;
+      cursor: pointer;
+    }
+    .segmented button.active { background: #0f172a; color: #ffffff; }
+    .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    .btn {
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+    }
+    .btn-primary { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    .delta-banner {
+      padding: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #f8fafc;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      text-align: left;
+    }
+    .delta-item .val {
+      font-size: 17px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #0f172a;
+    }
+    .delta-item .val.good { color: #15803d; }
+    .delta-item .lbl { font-size: 11px; color: #64748b; margin-top: 2px; }
+    .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card {
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 10px 12px;
+      background: #ffffff;
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 3px 0;
+      color: #334155;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric-row strong { color: #0f172a; }
+    .legend {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 11.5px;
+      color: #475569;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .legend-row { display: flex; align-items: center; gap: 8px; }
+    .line-sample { width: 18px; height: 3px; display: inline-block; }
+    .ring-sample {
+      width: 10px; height: 10px; border-radius: 50%;
+      border: 2px solid #dc2626; background: #fee2e2; display: inline-block; margin: 0 4px;
+    }
+    .status { font-size: 12px; color: #475569; }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="header">
+      <h1>SafeRoute-SLA</h1>
+      <p>SLA-bounded conflict routing for Indian two-wheeler delivery fleets, powered by SafeRoute-PhysLGBM (MoRTH-2025 calibrated).</p>
+    </div>
+
+    <div class="meta-strip" id="metaStrip">Loading Kolkata road network...</div>
+
+    <div class="actions">
+      <button class="btn btn-primary" id="presetBtn">Load Showcase Trip</button>
+      <button class="btn" id="resetBtn">Reset</button>
+    </div>
+
+    <div class="control-block">
+      <div class="section-label">
+        <span>Delivery SLA Time Budget</span>
+        <strong id="slaLabel">+60 sec</strong>
+      </div>
+      <input type="range" id="slaSlider" min="0" max="120" step="15" value="60" />
+    </div>
+
+    <div class="control-block">
+      <div class="section-label"><span>Lighting Condition</span></div>
+      <div class="segmented">
+        <button id="dayBtn">Daylight</button>
+        <button id="nightBtn" class="active">Night (Unlit Risk)</button>
+      </div>
+    </div>
+
+    <div class="status" id="statusText">Click Pickup and Drop points on the map, or load the showcase trip.</div>
+
+    <div class="delta-banner" id="deltaBox" style="display:none;">
+      <div class="delta-item">
+        <div class="val" id="dTime">+0s</div>
+        <div class="lbl">Extra Time</div>
+      </div>
+      <div class="delta-item">
+        <div class="val good" id="dRisk">-0%</div>
+        <div class="lbl">ML Risk Cut</div>
+      </div>
+      <div class="delta-item">
+        <div class="val good" id="dRights">0</div>
+        <div class="lbl">Rights Avoided</div>
+      </div>
+    </div>
+
+    <div class="compare-grid" id="compareBox" style="display:none;">
+      <div class="card">
+        <div class="card-title"><span class="swatch" style="background:#dc2626;"></span>Fastest (ETA)</div>
+        <div class="metric-row"><span>Time</span><strong id="fTime">-</strong></div>
+        <div class="metric-row"><span>Distance</span><strong id="fDist">-</strong></div>
+        <div class="metric-row"><span>Unguarded Rights</span><strong id="fRights">-</strong></div>
+        <div class="metric-row"><span>Conflict Risk</span><strong id="fRisk">-</strong></div>
+        <div class="metric-row"><span>Peak P(KSI)</span><strong id="fKsi">-</strong></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="swatch" style="background:#15803d;"></span>SafeRoute-SLA</div>
+        <div class="metric-row"><span>Time</span><strong id="sTime">-</strong></div>
+        <div class="metric-row"><span>Distance</span><strong id="sDist">-</strong></div>
+        <div class="metric-row"><span>Unguarded Rights</span><strong id="sRights">-</strong></div>
+        <div class="metric-row"><span>Conflict Risk</span><strong id="sRisk">-</strong></div>
+        <div class="metric-row"><span>Peak P(KSI)</span><strong id="sKsi">-</strong></div>
+      </div>
+    </div>
+
+    <div class="legend">
+      <div class="legend-row"><span class="line-sample" style="border-top:3px dashed #dc2626;"></span>Standard Fastest Route (ETA-only)</div>
+      <div class="legend-row"><span class="line-sample" style="background:#15803d;"></span>SafeRoute-SLA Bounded Route</div>
+      <div class="legend-row"><span class="ring-sample"></span>Avoided Unguarded Right-Turn Junction</div>
+    </div>
+  </aside>
+
+  <div id="map"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script>
+    const map = L.map("map", { zoomControl: true }).setView([22.5797, 88.4143], 14);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+      maxZoom: 19
+    }).addTo(map);
+
+    let startPt = null;
+    let endPt = null;
+    let nightMode = true;
+    let presetData = null;
+    const layers = L.layerGroup().addTo(map);
+
+    const slaSlider = document.getElementById("slaSlider");
+    const slaLabel = document.getElementById("slaLabel");
+    const statusText = document.getElementById("statusText");
+
+    function fmtSec(s) {
+      const m = Math.floor(s / 60);
+      const rem = Math.round(s % 60);
+      return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+    }
+
+    async function init() {
+      const res = await fetch("/api/meta");
+      const meta = await res.json();
+      map.setView(meta.center, 14);
+      presetData = meta.preset;
+      document.getElementById("metaStrip").textContent =
+        `Kolkata OSM Graph: ${meta.segments.toLocaleString()} segments | ${meta.turns.toLocaleString()} ML-scored turns | Prior=${meta.pi_india}`;
+      loadPreset();
+    }
+
+    function clearMap() {
+      layers.clearLayers();
+      startPt = null;
+      endPt = null;
+      document.getElementById("deltaBox").style.display = "none";
+      document.getElementById("compareBox").style.display = "none";
+      statusText.textContent = "Click Pickup point on the map.";
+    }
+
+    function loadPreset() {
+      if (!presetData) return;
+      startPt = presetData.start;
+      endPt = presetData.end;
+      fetchAndRender();
+    }
+
+    async function fetchAndRender() {
+      if (!startPt || !endPt) return;
+      statusText.textContent = "Computing SLA-bounded conflict routes...";
+      const budget = Number(slaSlider.value);
+      const url = `/api/route?start_lat=${startPt[0]}&start_lon=${startPt[1]}&end_lat=${endPt[0]}&end_lon=${endPt[1]}&sla_budget_sec=${budget}&night=${nightMode}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        statusText.textContent = "Points too close or outside road network. Try clicking two farther roads.";
+        return;
+      }
+      const data = await res.json();
+      layers.clearLayers();
+
+      // Fastest route (red dashed)
+      const fastLine = L.polyline(data.fastest.coords, {
+        color: "#dc2626", weight: 4, opacity: 0.78, dashArray: "7 7"
+      }).addTo(layers);
+
+      // SafeRoute-SLA (green solid)
+      const safeLine = L.polyline(data.safe.coords, {
+        color: "#15803d", weight: 5, opacity: 0.92
+      }).addTo(layers);
+
+      // Avoided unguarded right-turn markers
+      data.avoided_hazards.forEach((h) => {
+        L.circleMarker([h.lat, h.lon], {
+          radius: 7, color: "#dc2626", weight: 2, fillColor: "#fee2e2", fillOpacity: 0.85
+        }).bindPopup(
+          `<strong>Avoided Unguarded Right Turn</strong><br/>Speed: ${h.speed_kmh} km/h<br/>P_India(KSI): ${h.p_ksi}`
+        ).addTo(layers);
+      });
+
+      // Pickup (A) & Drop (B) pins
+      L.circleMarker(data.snapped_start, { radius: 6, color: "#0f172a", weight: 2, fillColor: "#ffffff", fillOpacity: 1 })
+        .bindTooltip("Pickup (A)", { permanent: true, direction: "top", offset: [0, -6] }).addTo(layers);
+      L.circleMarker(data.snapped_end, { radius: 6, color: "#0f172a", weight: 2, fillColor: "#0f172a", fillOpacity: 1 })
+        .bindTooltip("Drop (B)", { permanent: true, direction: "top", offset: [0, -6] }).addTo(layers);
+
+      map.fitBounds(L.featureGroup([fastLine, safeLine]).getBounds().pad(0.18));
+
+      // Update telemetry
+      document.getElementById("deltaBox").style.display = "grid";
+      document.getElementById("compareBox").style.display = "grid";
+      document.getElementById("dTime").textContent = `+${Math.round(data.delta.extra_sec)}s`;
+      document.getElementById("dRisk").textContent = `-${data.delta.risk_reduction_pct}%`;
+      document.getElementById("dRights").textContent = `${data.delta.rights_avoided}`;
+
+      document.getElementById("fTime").textContent = fmtSec(data.fastest.time_sec);
+      document.getElementById("fDist").textContent = `${data.fastest.dist_km} km`;
+      document.getElementById("fRights").textContent = data.fastest.unguarded_rights;
+      document.getElementById("fRisk").textContent = data.fastest.risk_score;
+      document.getElementById("fKsi").textContent = data.fastest.max_p_ksi;
+
+      document.getElementById("sTime").textContent = fmtSec(data.safe.time_sec);
+      document.getElementById("sDist").textContent = `${data.safe.dist_km} km`;
+      document.getElementById("sRights").textContent = data.safe.unguarded_rights;
+      document.getElementById("sRisk").textContent = data.safe.risk_score;
+      document.getElementById("sKsi").textContent = data.safe.max_p_ksi;
+
+      statusText.textContent = `Showing ${nightMode ? "Night" : "Daylight"} routes within +${budget}s SLA budget.`;
+    }
+
+    map.on("click", (e) => {
+      if (!startPt || (startPt && endPt)) {
+        layers.clearLayers();
+        startPt = [e.latlng.lat, e.latlng.lng];
+        endPt = null;
+        L.circleMarker(startPt, { radius: 6, color: "#0f172a", weight: 2, fillColor: "#ffffff", fillOpacity: 1 }).addTo(layers);
+        statusText.textContent = "Pickup set. Now click Drop point on the map.";
+      } else {
+        endPt = [e.latlng.lat, e.latlng.lng];
+        fetchAndRender();
+      }
+    });
+
+    slaSlider.addEventListener("input", () => {
+      slaLabel.textContent = `+${slaSlider.value} sec`;
+      if (startPt && endPt) fetchAndRender();
+    });
+
+    document.getElementById("dayBtn").addEventListener("click", () => {
+      nightMode = false;
+      document.getElementById("dayBtn").classList.add("active");
+      document.getElementById("nightBtn").classList.remove("active");
+      if (startPt && endPt) fetchAndRender();
+    });
+
+    document.getElementById("nightBtn").addEventListener("click", () => {
+      nightMode = true;
+      document.getElementById("nightBtn").classList.add("active");
+      document.getElementById("dayBtn").classList.remove("active");
+      if (startPt && endPt) fetchAndRender();
+    });
+
+    document.getElementById("presetBtn").addEventListener("click", loadPreset);
+    document.getElementById("resetBtn").addEventListener("click", clearMap);
+
+    init();
+  </script>
+</body>
+</html>

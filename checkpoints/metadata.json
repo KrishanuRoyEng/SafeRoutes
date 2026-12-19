@@ -1,0 +1,37 @@
+{
+  "best_model": "SafeRoute_PhysLGBM",
+  "optimal_threshold": 0.28,
+  "features": [
+    "manoeuvre_cat",
+    "junc_ctrl_cat",
+    "junc_det_cat",
+    "road_type_cat",
+    "light_cat",
+    "speed_kmh",
+    "is_rural",
+    "is_night_hour",
+    "is_weekend",
+    "unguarded_right_fast"
+  ],
+  "cat_features": [
+    "manoeuvre_cat",
+    "junc_ctrl_cat",
+    "junc_det_cat",
+    "road_type_cat",
+    "light_cat"
+  ],
+  "num_features": [
+    "speed_kmh",
+    "is_rural",
+    "is_night_hour",
+    "is_weekend",
+    "unguarded_right_fast"
+  ],
+  "train_years": [
+    2021,
+    2022,
+    2023
+  ],
+  "val_year": 2024,
+  "test_year": 2025
+}

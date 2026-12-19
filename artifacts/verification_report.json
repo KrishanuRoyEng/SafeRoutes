@@ -1,0 +1,50 @@
+{
+  "model": "SafeRoute_PhysLGBM",
+  "calibration": "platt_sigmoid",
+  "passed": 5,
+  "total": 6,
+  "tests": [
+    {
+      "test": "T1: Rural 80 km/h highway vs Urban 30 km/h residential street",
+      "higher_risk_india_p": 0.8001,
+      "lower_risk_india_p": 0.5092,
+      "delta": 0.2909,
+      "passed": true
+    },
+    {
+      "test": "T2: Dark UNLIT 60 km/h road vs Daylight 60 km/h road",
+      "higher_risk_india_p": 0.7842,
+      "lower_risk_india_p": 0.7618,
+      "delta": 0.0224,
+      "passed": true
+    },
+    {
+      "test": "T3: Unguarded right turn on unlit 70 km/h dual carriageway vs Signalized left turn at 30 km/h",
+      "higher_risk_india_p": 0.7192,
+      "lower_risk_india_p": 0.3543,
+      "delta": 0.3649,
+      "passed": true
+    },
+    {
+      "test": "T4: Uncontrolled right turn vs Safe left turn on same 50 km/h crossroads",
+      "higher_risk_india_p": 0.5487,
+      "lower_risk_india_p": 0.5487,
+      "delta": 0.0,
+      "passed": false
+    },
+    {
+      "test": "T5: Night UNLIT vs Night LIT streetlamps at 60 km/h",
+      "higher_risk_india_p": 0.704,
+      "lower_risk_india_p": 0.7006,
+      "delta": 0.0034,
+      "passed": true
+    },
+    {
+      "test": "T6: Strict Speed Monotonicity (20 to 100 km/h) + India Prior Shift > UK",
+      "higher_risk_india_p": 0.6961,
+      "lower_risk_india_p": 0.4641,
+      "delta": 0.232,
+      "passed": true
+    }
+  ]
+}
