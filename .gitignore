@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.zip
+.agent/
+.agents/
+.claude/
+.gemini/
+.impeccable/
+data/collisions.csv
+data/vehicles.csv
+data/data_guide.xlsx

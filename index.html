@@ -3,195 +3,576 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SafeRoute-SLA — Two-Wheeler Conflict-Aware Routing</title>
+  <title>SafeRoute-SLA — Two-Wheeler Conflict Routing</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
   <style>
+    :root {
+      --bg-base: #0b0d11;
+      --bg-panel: #111317;
+      --bg-elevated: #171a21;
+      --border-hairline: #262b36;
+      --border-strong: #363d4d;
+      --ink-primary: #edf0f5;
+      --ink-muted: #8a94a6;
+      --crimson: #e11d48;
+      --crimson-ink: #fb7185;
+      --emerald: #10b981;
+      --emerald-ink: #34d399;
+      --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    ::selection { background: #262b36; color: var(--ink-primary); }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      background: #f8fafc;
-      color: #0f172a;
-      display: flex;
+      font-family: var(--font-sans);
+      background: var(--bg-base);
+      color: var(--ink-primary);
+      width: 100vw;
       height: 100vh;
       overflow: hidden;
+      -webkit-font-smoothing: antialiased;
     }
-    aside {
-      width: 370px;
-      min-width: 370px;
-      background: #ffffff;
-      border-right: 1px solid #e2e8f0;
+
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg-base);
+      z-index: 1;
+    }
+
+    .sat-dimmed {
+      filter: brightness(0.50) contrast(1.06) saturate(0.80);
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-panel); }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+
+    /* Focus rings */
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    /* Floating Left Control Rail */
+    .rail {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: 332px;
+      max-height: calc(100vh - 32px);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      z-index: 1000;
       display: flex;
       flex-direction: column;
-      padding: 20px;
-      gap: 16px;
+      gap: 14px;
+      padding: 16px;
       overflow-y: auto;
     }
-    #map { flex: 1; height: 100%; background: #f1f5f9; }
-    .header h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
-    .header p { font-size: 12.5px; color: #475569; margin-top: 4px; line-height: 1.4; }
-    .meta-strip {
-      font-size: 11.5px;
-      color: #64748b;
-      padding: 8px 10px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      font-variant-numeric: tabular-nums;
+
+    .rail-header h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+      line-height: 1.2;
     }
-    .section-label {
+
+    .rail-header p {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+
+    .block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .block-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: #64748b;
-      margin-bottom: 6px;
+      color: var(--ink-muted);
+    }
+
+    .mono-val {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    .preset-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .preset-btn {
+      width: 100%;
+      text-align: left;
+      padding: 7px 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      color: var(--ink-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .control-block { display: flex; flex-direction: column; gap: 6px; }
-    input[type="range"] { width: 100%; accent-color: #0f172a; cursor: pointer; }
+
+    .preset-btn:hover { border-color: var(--border-strong); }
+    .preset-btn.active {
+      border-color: var(--ink-primary);
+      background: #1d212b;
+    }
+
+    .preset-hint-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .hint-text {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .btn-ghost {
+      padding: 5px 10px;
+      background: transparent;
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      color: var(--ink-primary);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-ghost:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--emerald);
+      cursor: pointer;
+      height: 4px;
+      background: var(--bg-elevated);
+    }
+
+    .range-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
     .segmented {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
       overflow: hidden;
+      background: var(--bg-elevated);
     }
+
     .segmented button {
       border: none;
-      background: #ffffff;
-      padding: 8px 10px;
-      font-size: 12.5px;
+      background: transparent;
+      padding: 7px 8px;
+      font-size: 12px;
       font-weight: 500;
-      color: #334155;
+      color: var(--ink-muted);
       cursor: pointer;
     }
-    .segmented button.active { background: #0f172a; color: #ffffff; }
-    .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-    .btn {
-      padding: 9px 12px;
-      border-radius: 6px;
-      font-size: 12.5px;
+
+    .segmented button.active {
+      background: var(--ink-primary);
+      color: var(--bg-panel);
       font-weight: 600;
-      cursor: pointer;
-      border: 1px solid #cbd5e1;
-      background: #ffffff;
-      color: #0f172a;
     }
-    .btn-primary { background: #0f172a; color: #ffffff; border-color: #0f172a; }
-    .delta-banner {
-      padding: 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      background: #f8fafc;
+
+    .status-line {
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.4;
+      padding-top: 2px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .delta-strip {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      text-align: left;
+      gap: 6px;
+      padding: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
     }
-    .delta-item .val {
-      font-size: 17px;
-      font-weight: 700;
+
+    .delta-cell .val {
+      font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
-      color: #0f172a;
-    }
-    .delta-item .val.good { color: #15803d; }
-    .delta-item .lbl { font-size: 11px; color: #64748b; margin-top: 2px; }
-    .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .card {
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      padding: 10px 12px;
-      background: #ffffff;
-    }
-    .card-title {
-      font-size: 12px;
+      font-size: 15px;
       font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .delta-cell .val.good { color: var(--emerald-ink); }
+
+    .delta-cell .lbl {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      padding: 9px 10px;
+    }
+
+    .card-head {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-bottom: 8px;
+      margin-bottom: 7px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--border-hairline);
     }
-    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
     .metric-row {
       display: flex;
       justify-content: space-between;
-      font-size: 12px;
-      padding: 3px 0;
-      color: #334155;
-      font-variant-numeric: tabular-nums;
-    }
-    .metric-row strong { color: #0f172a; }
-    .legend {
-      margin-top: auto;
-      padding-top: 12px;
-      border-top: 1px solid #e2e8f0;
       font-size: 11.5px;
-      color: #475569;
+      padding: 2.5px 0;
+      color: var(--ink-muted);
+    }
+
+    .metric-row strong {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .legend {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 12px;
+      color: var(--ink-muted);
     }
+
     .legend-row { display: flex; align-items: center; gap: 8px; }
-    .line-sample { width: 18px; height: 3px; display: inline-block; }
-    .ring-sample {
-      width: 10px; height: 10px; border-radius: 50%;
-      border: 2px solid #dc2626; background: #fee2e2; display: inline-block; margin: 0 4px;
+    .line-fast { width: 16px; border-top: 2px dashed var(--crimson); display: inline-block; }
+    .line-safe { width: 16px; border-top: 3px solid var(--emerald); display: inline-block; }
+    .ring-hazard {
+      width: 9px; height: 9px; border-radius: 50%;
+      border: 2px solid var(--crimson); background: #4c0519;
+      display: inline-block; margin: 0 3.5px;
     }
-    .status { font-size: 12px; color: #475569; }
+
+    /* Top-Right Telemetry Strip */
+    .top-strip {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      padding: 6px 10px;
+    }
+
+    .meta-text {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      padding-right: 6px;
+      border-right: 1px solid var(--border-hairline);
+    }
+
+    .strip-btn {
+      padding: 5px 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      color: var(--ink-primary);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .strip-btn:hover { border-color: var(--border-strong); }
+    .strip-btn.active { background: var(--ink-primary); color: var(--bg-panel); border-color: var(--ink-primary); }
+
+    /* Collapsible Bottom Analytics Drawer */
+    .drawer {
+      position: fixed;
+      left: 364px;
+      right: 16px;
+      bottom: 16px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .drawer-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border-hairline);
+      gap: 12px;
+    }
+
+    .drawer.collapsed .drawer-bar { border-bottom: none; }
+
+    .drawer-tabs {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .tab-btn {
+      padding: 5px 10px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .tab-btn:hover { color: var(--ink-primary); }
+    .tab-btn.active {
+      background: var(--bg-panel);
+      border-color: var(--border-hairline);
+      color: var(--ink-primary);
+    }
+
+    .drawer-body {
+      height: 196px;
+      padding: 12px 14px;
+      overflow-y: auto;
+      display: block;
+    }
+
+    .drawer.collapsed .drawer-body { display: none; }
+
+    .spark-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      height: 100%;
+    }
+
+    .spark-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .spark-svg {
+      width: 100%;
+      height: 132px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      display: block;
+    }
+
+    .table-subtitle {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+    }
+
+    table.hazard-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    table.hazard-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    table.hazard-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border-hairline);
+      color: var(--ink-primary);
+    }
+
+    table.hazard-table td.num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .locate-btn {
+      padding: 3px 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: 3px;
+      color: var(--ink-primary);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .locate-btn:hover { border-color: var(--border-strong); }
+
+    /* Leaflet dark overrides */
+    .leaflet-control-attribution {
+      background: rgba(17, 19, 23, 0.85) !important;
+      color: var(--ink-muted) !important;
+      font-size: 10px !important;
+    }
+    .leaflet-control-attribution a { color: var(--ink-primary) !important; }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: var(--bg-panel);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-hairline);
+      box-shadow: none;
+    }
+    .leaflet-tooltip {
+      background: var(--bg-panel);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-strong);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      box-shadow: none;
+    }
+
+    @media (max-width: 900px) {
+      .top-strip { display: none; }
+      .rail {
+        width: calc(100vw - 24px);
+        left: 12px;
+        top: 12px;
+        max-height: 48vh;
+      }
+      .drawer {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+      }
+    }
   </style>
 </head>
 <body>
-  <aside>
-    <div class="header">
+  <div id="map"></div>
+
+  <aside class="rail" aria-label="Route Controls">
+    <div class="rail-header">
       <h1>SafeRoute-SLA</h1>
-      <p>SLA-bounded conflict routing for Indian two-wheeler delivery fleets, powered by SafeRoute-PhysLGBM (MoRTH-2025 calibrated).</p>
+      <p>Two-Wheeler Conflict Routing · Kolkata Pilot</p>
     </div>
 
-    <div class="meta-strip" id="metaStrip">Loading Kolkata road network...</div>
-
-    <div class="actions">
-      <button class="btn btn-primary" id="presetBtn">Load Showcase Trip</button>
-      <button class="btn" id="resetBtn">Reset</button>
+    <div class="block">
+      <div class="block-label"><span>Corridor Presets</span></div>
+      <div class="preset-list" id="presetList"></div>
+      <div class="preset-hint-row">
+        <span class="hint-text">Map Click (A &rarr; B) to route custom points</span>
+        <button class="btn-ghost" id="resetBtn" type="button">Reset</button>
+      </div>
     </div>
 
-    <div class="control-block">
-      <div class="section-label">
+    <div class="block">
+      <div class="block-label">
         <span>Delivery SLA Time Budget</span>
-        <strong id="slaLabel">+60 sec</strong>
+        <strong class="mono-val" id="slaLabel">+60s</strong>
       </div>
-      <input type="range" id="slaSlider" min="0" max="120" step="15" value="60" />
-    </div>
-
-    <div class="control-block">
-      <div class="section-label"><span>Lighting Condition</span></div>
-      <div class="segmented">
-        <button id="dayBtn">Daylight</button>
-        <button id="nightBtn" class="active">Night (Unlit Risk)</button>
+      <input type="range" id="slaSlider" min="0" max="120" step="15" value="60" aria-label="Delivery SLA Time Budget in seconds" />
+      <div class="range-ticks">
+        <span>0s</span><span>30s</span><span>60s</span><span>90s</span><span>120s</span>
       </div>
     </div>
 
-    <div class="status" id="statusText">Click Pickup and Drop points on the map, or load the showcase trip.</div>
+    <div class="block">
+      <div class="block-label"><span>Lighting Condition</span></div>
+      <div class="segmented" role="group" aria-label="Lighting Condition">
+        <button id="dayBtn" type="button">Daylight</button>
+        <button id="nightBtn" class="active" type="button">Night &middot; Unlit Risk</button>
+      </div>
+    </div>
 
-    <div class="delta-banner" id="deltaBox" style="display:none;">
-      <div class="delta-item">
+    <div class="status-line" id="statusText">Loading Kolkata turn-graph...</div>
+
+    <div class="delta-strip" id="deltaBox" style="display:none;">
+      <div class="delta-cell">
         <div class="val" id="dTime">+0s</div>
         <div class="lbl">Extra Time</div>
       </div>
-      <div class="delta-item">
+      <div class="delta-cell">
         <div class="val good" id="dRisk">-0%</div>
         <div class="lbl">ML Risk Cut</div>
       </div>
-      <div class="delta-item">
+      <div class="delta-cell">
         <div class="val good" id="dRights">0</div>
-        <div class="lbl">Rights Avoided</div>
+        <div class="lbl">Net Rights Avoided</div>
       </div>
     </div>
 
     <div class="compare-grid" id="compareBox" style="display:none;">
       <div class="card">
-        <div class="card-title"><span class="swatch" style="background:#dc2626;"></span>Fastest (ETA)</div>
+        <div class="card-head"><span class="swatch" style="background:var(--crimson);"></span>Fastest (ETA)</div>
         <div class="metric-row"><span>Time</span><strong id="fTime">-</strong></div>
         <div class="metric-row"><span>Distance</span><strong id="fDist">-</strong></div>
         <div class="metric-row"><span>Unguarded Rights</span><strong id="fRights">-</strong></div>
@@ -199,7 +580,7 @@
         <div class="metric-row"><span>Peak P(KSI)</span><strong id="fKsi">-</strong></div>
       </div>
       <div class="card">
-        <div class="card-title"><span class="swatch" style="background:#15803d;"></span>SafeRoute-SLA</div>
+        <div class="card-head"><span class="swatch" style="background:var(--emerald);"></span>SafeRoute-SLA</div>
         <div class="metric-row"><span>Time</span><strong id="sTime">-</strong></div>
         <div class="metric-row"><span>Distance</span><strong id="sDist">-</strong></div>
         <div class="metric-row"><span>Unguarded Rights</span><strong id="sRights">-</strong></div>
@@ -209,31 +590,102 @@
     </div>
 
     <div class="legend">
-      <div class="legend-row"><span class="line-sample" style="border-top:3px dashed #dc2626;"></span>Standard Fastest Route (ETA-only)</div>
-      <div class="legend-row"><span class="line-sample" style="background:#15803d;"></span>SafeRoute-SLA Bounded Route</div>
-      <div class="legend-row"><span class="ring-sample"></span>Avoided Unguarded Right-Turn Junction</div>
+      <div class="legend-row"><span class="line-fast"></span>Fastest (ETA-only)</div>
+      <div class="legend-row"><span class="line-safe"></span>SafeRoute-SLA Bounded Route</div>
+      <div class="legend-row"><span class="ring-hazard"></span>Bypassed Unguarded Right Turn</div>
     </div>
   </aside>
 
-  <div id="map"></div>
+  <div class="top-strip" aria-label="Network Telemetry and Map Controls">
+    <span class="meta-text" id="metaStrip">Loading Kolkata graph...</span>
+    <button class="strip-btn" id="viewScopeBtn" type="button">View India</button>
+    <div class="segmented" style="width:auto; display:inline-grid;">
+      <button id="darkMapBtn" class="active" type="button" style="padding:4px 9px; font-size:11.5px;">Dark Map</button>
+      <button id="satMapBtn" type="button" style="padding:4px 9px; font-size:11.5px;">Satellite</button>
+    </div>
+  </div>
+
+  <section class="drawer collapsed" id="analyticsDrawer" aria-label="Route Analytics">
+    <div class="drawer-bar">
+      <div class="drawer-tabs" role="tablist">
+        <button class="tab-btn active" id="tabProfile" type="button" role="tab" aria-selected="true">Route Risk Profile</button>
+        <button class="tab-btn" id="tabJunctions" type="button" role="tab" aria-selected="false">Bypassed Conflict Junctions (<span id="bypassCount">0</span>)</button>
+      </div>
+      <button class="btn-ghost" id="toggleDrawerBtn" type="button">Expand</button>
+    </div>
+
+    <div class="drawer-body">
+      <div id="panelProfile" class="spark-wrap">
+        <div class="spark-header">
+          <span>Per-turn composite conflict risk along route (Fastest crimson vs. SafeRoute-SLA emerald)</span>
+          <span class="mono-val" id="peakKsiSummary">Peak P_India(KSI): -</span>
+        </div>
+        <svg class="spark-svg" id="sparkSvg" viewBox="0 0 800 132" preserveAspectRatio="none" aria-label="Per-turn conflict risk sparkline"></svg>
+      </div>
+
+      <div id="panelJunctions" style="display:none;">
+        <div class="table-subtitle" id="junctionSubtitle">Compute a route to inspect bypassed unguarded right-turn junctions.</div>
+        <table class="hazard-table">
+          <thead>
+            <tr>
+              <th>Road Name</th>
+              <th>Speed</th>
+              <th>P_India(KSI)</th>
+              <th>Turn Risk</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="hazardTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script>
-    const map = L.map("map", { zoomControl: true }).setView([22.5797, 88.4143], 14);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+    const INDIA_BOUNDS = L.latLngBounds([5.5, 66.5], [37.5, 98.5]);
+    const map = L.map("map", {
+      zoomControl: false,
+      maxBounds: INDIA_BOUNDS,
+      maxBoundsViscosity: 1.0,
+      minZoom: 5,
+      maxZoom: 19
+    }).setView([22.5841, 88.4145], 14);
+
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+
+    const darkTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
       attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
       maxZoom: 19
     }).addTo(map);
 
+    const satImagery = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      attribution: "Tiles &copy; Esri",
+      maxZoom: 19,
+      className: "sat-dimmed"
+    });
+
+    const satLabels = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", {
+      maxZoom: 19
+    });
+
     let startPt = null;
     let endPt = null;
     let nightMode = true;
-    let presetData = null;
-    const layers = L.layerGroup().addTo(map);
+    let pilotBounds = null;
+    let viewingIndia = false;
+    let presets = [];
+    let activePresetIdx = 0;
+    let hazardMarkers = [];
+
+    const routeLayers = L.layerGroup().addTo(map);
+    const pilotLayer = L.layerGroup().addTo(map);
 
     const slaSlider = document.getElementById("slaSlider");
     const slaLabel = document.getElementById("slaLabel");
     const statusText = document.getElementById("statusText");
+    const drawer = document.getElementById("analyticsDrawer");
+    const toggleDrawerBtn = document.getElementById("toggleDrawerBtn");
 
     function fmtSec(s) {
       const m = Math.floor(s / 60);
@@ -241,30 +693,145 @@
       return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
     }
 
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
     async function init() {
       const res = await fetch("/api/meta");
       const meta = await res.json();
-      map.setView(meta.center, 14);
-      presetData = meta.preset;
+
       document.getElementById("metaStrip").textContent =
-        `Kolkata OSM Graph: ${meta.segments.toLocaleString()} segments | ${meta.turns.toLocaleString()} ML-scored turns | Prior=${meta.pi_india}`;
-      loadPreset();
+        `${meta.segments.toLocaleString()} Segments · ${meta.turns.toLocaleString()} Turns · MoRTH Prior ${meta.pi_india}`;
+
+      if (meta.pilot_bounds) {
+        pilotBounds = L.latLngBounds(meta.pilot_bounds[0], meta.pilot_bounds[1]);
+        L.rectangle(pilotBounds, {
+          color: "#8a94a6",
+          weight: 1,
+          dashArray: "4 4",
+          fill: false,
+          interactive: false
+        }).addTo(pilotLayer);
+      }
+
+      presets = meta.presets && meta.presets.length ? meta.presets : [{ label: "Showcase Corridor", ...meta.preset }];
+      renderPresets();
+      selectPreset(0);
+    }
+
+    function renderPresets() {
+      const list = document.getElementById("presetList");
+      list.innerHTML = "";
+      presets.forEach((p, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "preset-btn" + (idx === activePresetIdx ? " active" : "");
+        btn.innerHTML = `<span>${escapeHtml(p.label)}</span><span class="mono-val" style="font-size:11px; color:var(--ink-muted);">P${idx + 1}</span>`;
+        btn.addEventListener("click", () => selectPreset(idx));
+        list.appendChild(btn);
+      });
+    }
+
+    function selectPreset(idx) {
+      activePresetIdx = idx;
+      renderPresets();
+      const p = presets[idx];
+      if (!p) return;
+      startPt = p.start;
+      endPt = p.end;
+      viewingIndia = false;
+      document.getElementById("viewScopeBtn").textContent = "View India";
+      fetchAndRender();
     }
 
     function clearMap() {
-      layers.clearLayers();
+      routeLayers.clearLayers();
+      hazardMarkers = [];
       startPt = null;
       endPt = null;
+      activePresetIdx = -1;
+      renderPresets();
       document.getElementById("deltaBox").style.display = "none";
       document.getElementById("compareBox").style.display = "none";
-      statusText.textContent = "Click Pickup point on the map.";
+      document.getElementById("bypassCount").textContent = "0";
+      document.getElementById("hazardTableBody").innerHTML = "";
+      document.getElementById("sparkSvg").innerHTML = "";
+      document.getElementById("peakKsiSummary").textContent = "Peak P_India(KSI): -";
+      document.getElementById("junctionSubtitle").textContent = "Click Pickup (A) and Drop (B) points on the map.";
+      statusText.textContent = "Click Pickup (A) on the map.";
     }
 
-    function loadPreset() {
-      if (!presetData) return;
-      startPt = presetData.start;
-      endPt = presetData.end;
-      fetchAndRender();
+    function renderSparkline(fastRisks, safeRisks, fastMaxKsi, safeMaxKsi) {
+      const svg = document.getElementById("sparkSvg");
+      document.getElementById("peakKsiSummary").textContent =
+        `Peak P_India(KSI): Fastest ${fastMaxKsi} vs Safe ${safeMaxKsi}`;
+
+      const allVals = [...fastRisks, ...safeRisks, 0.1];
+      const maxVal = Math.max(...allVals);
+      const w = 800;
+      const h = 132;
+      const padX = 10;
+      const padY = 12;
+
+      function toPath(arr) {
+        if (!arr || arr.length === 0) return "";
+        if (arr.length === 1) {
+          const y = h - padY - (arr[0] / maxVal) * (h - 2 * padY);
+          return `M ${padX} ${y.toFixed(1)} L ${w - padX} ${y.toFixed(1)}`;
+        }
+        return arr.map((val, i) => {
+          const x = padX + (i / (arr.length - 1)) * (w - 2 * padX);
+          const y = h - padY - (val / maxVal) * (h - 2 * padY);
+          return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }).join(" ");
+      }
+
+      const fastPath = toPath(fastRisks);
+      const safePath = toPath(safeRisks);
+
+      svg.innerHTML = `
+        <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#262b36" stroke-width="1" />
+        <line x1="${padX}" y1="${padY}" x2="${w - padX}" y2="${padY}" stroke="#262b36" stroke-width="1" stroke-dasharray="3 3" />
+        <path d="${fastPath}" fill="none" stroke="#e11d48" stroke-width="2" stroke-dasharray="5 4" opacity="0.85" />
+        <path d="${safePath}" fill="none" stroke="#10b981" stroke-width="2.4" />
+      `;
+    }
+
+    function renderJunctionTable(hazards, netAvoided) {
+      const tbody = document.getElementById("hazardTableBody");
+      const sub = document.getElementById("junctionSubtitle");
+      document.getElementById("bypassCount").textContent = String(hazards.length);
+      sub.textContent = `${hazards.length} junctions bypassed from fastest path · Net ${netAvoided} fewer unguarded right turns`;
+      tbody.innerHTML = "";
+
+      if (hazards.length === 0) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan="5" style="color:var(--ink-muted);">No unguarded right-turn junctions bypassed at this SLA budget.</td>`;
+        tbody.appendChild(tr);
+        return;
+      }
+
+      hazards.forEach((h, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${escapeHtml(h.road_name || "Unnamed Road")}</td>
+          <td class="num">${h.speed_kmh} km/h</td>
+          <td class="num">${h.p_ksi}</td>
+          <td class="num">${h.risk_score ?? "-"}</td>
+          <td><button class="locate-btn" type="button" data-idx="${idx}">Locate</button></td>
+        `;
+        tr.querySelector(".locate-btn").addEventListener("click", () => {
+          const marker = hazardMarkers[idx];
+          if (marker) {
+            map.flyTo([h.lat, h.lon], 16, { duration: 0.5 });
+            marker.openPopup();
+          }
+        });
+        tbody.appendChild(tr);
+      });
     }
 
     async function fetchAndRender() {
@@ -274,40 +841,57 @@
       const url = `/api/route?start_lat=${startPt[0]}&start_lon=${startPt[1]}&end_lat=${endPt[0]}&end_lon=${endPt[1]}&sla_budget_sec=${budget}&night=${nightMode}`;
       const res = await fetch(url);
       if (!res.ok) {
-        statusText.textContent = "Points too close or outside road network. Try clicking two farther roads.";
+        statusText.textContent = "Points too close or outside Kolkata OSM pilot. Pick two farther roads.";
         return;
       }
       const data = await res.json();
-      layers.clearLayers();
+      routeLayers.clearLayers();
+      hazardMarkers = [];
 
-      // Fastest route (red dashed)
       const fastLine = L.polyline(data.fastest.coords, {
-        color: "#dc2626", weight: 4, opacity: 0.78, dashArray: "7 7"
-      }).addTo(layers);
+        color: "#e11d48",
+        weight: 3.5,
+        opacity: 0.85,
+        dashArray: "7 6"
+      }).addTo(routeLayers);
 
-      // SafeRoute-SLA (green solid)
       const safeLine = L.polyline(data.safe.coords, {
-        color: "#15803d", weight: 5, opacity: 0.92
-      }).addTo(layers);
+        color: "#10b981",
+        weight: 4.5,
+        opacity: 0.95
+      }).addTo(routeLayers);
 
-      // Avoided unguarded right-turn markers
       data.avoided_hazards.forEach((h) => {
-        L.circleMarker([h.lat, h.lon], {
-          radius: 7, color: "#dc2626", weight: 2, fillColor: "#fee2e2", fillOpacity: 0.85
+        const marker = L.circleMarker([h.lat, h.lon], {
+          radius: 6.5,
+          color: "#e11d48",
+          weight: 2,
+          fillColor: "#4c0519",
+          fillOpacity: 0.9
         }).bindPopup(
-          `<strong>Avoided Unguarded Right Turn</strong><br/>Speed: ${h.speed_kmh} km/h<br/>P_India(KSI): ${h.p_ksi}`
-        ).addTo(layers);
+          `<strong>${escapeHtml(h.road_name || "Unnamed Road")}</strong><br/>Speed: ${h.speed_kmh} km/h<br/>P_India(KSI): ${h.p_ksi}<br/>Turn Risk: ${h.risk_score ?? "-"}`
+        ).addTo(routeLayers);
+        hazardMarkers.push(marker);
       });
 
-      // Pickup (A) & Drop (B) pins
-      L.circleMarker(data.snapped_start, { radius: 6, color: "#0f172a", weight: 2, fillColor: "#ffffff", fillOpacity: 1 })
-        .bindTooltip("Pickup (A)", { permanent: true, direction: "top", offset: [0, -6] }).addTo(layers);
-      L.circleMarker(data.snapped_end, { radius: 6, color: "#0f172a", weight: 2, fillColor: "#0f172a", fillOpacity: 1 })
-        .bindTooltip("Drop (B)", { permanent: true, direction: "top", offset: [0, -6] }).addTo(layers);
+      L.circleMarker(data.snapped_start, {
+        radius: 6,
+        color: "#edf0f5",
+        weight: 2,
+        fillColor: "#111317",
+        fillOpacity: 1
+      }).bindTooltip("A", { permanent: true, direction: "top", offset: [0, -6] }).addTo(routeLayers);
+
+      L.circleMarker(data.snapped_end, {
+        radius: 6,
+        color: "#10b981",
+        weight: 2,
+        fillColor: "#edf0f5",
+        fillOpacity: 1
+      }).bindTooltip("B", { permanent: true, direction: "top", offset: [0, -6] }).addTo(routeLayers);
 
       map.fitBounds(L.featureGroup([fastLine, safeLine]).getBounds().pad(0.18));
 
-      // Update telemetry
       document.getElementById("deltaBox").style.display = "grid";
       document.getElementById("compareBox").style.display = "grid";
       document.getElementById("dTime").textContent = `+${Math.round(data.delta.extra_sec)}s`;
@@ -326,16 +910,29 @@
       document.getElementById("sRisk").textContent = data.safe.risk_score;
       document.getElementById("sKsi").textContent = data.safe.max_p_ksi;
 
-      statusText.textContent = `Showing ${nightMode ? "Night" : "Daylight"} routes within +${budget}s SLA budget.`;
+      renderSparkline(
+        data.fastest.turn_risks || [],
+        data.safe.turn_risks || [],
+        data.fastest.max_p_ksi,
+        data.safe.max_p_ksi
+      );
+      renderJunctionTable(data.avoided_hazards, data.delta.rights_avoided);
+
+      statusText.textContent = `${nightMode ? "Night" : "Daylight"} mode · +${budget}s SLA budget.`;
     }
 
     map.on("click", (e) => {
       if (!startPt || (startPt && endPt)) {
-        layers.clearLayers();
+        routeLayers.clearLayers();
+        hazardMarkers = [];
         startPt = [e.latlng.lat, e.latlng.lng];
         endPt = null;
-        L.circleMarker(startPt, { radius: 6, color: "#0f172a", weight: 2, fillColor: "#ffffff", fillOpacity: 1 }).addTo(layers);
-        statusText.textContent = "Pickup set. Now click Drop point on the map.";
+        activePresetIdx = -1;
+        renderPresets();
+        L.circleMarker(startPt, {
+          radius: 6, color: "#edf0f5", weight: 2, fillColor: "#111317", fillOpacity: 1
+        }).bindTooltip("A", { permanent: true, direction: "top", offset: [0, -6] }).addTo(routeLayers);
+        statusText.textContent = "Pickup (A) set. Click Drop (B) on the map.";
       } else {
         endPt = [e.latlng.lat, e.latlng.lng];
         fetchAndRender();
@@ -343,7 +940,7 @@
     });
 
     slaSlider.addEventListener("input", () => {
-      slaLabel.textContent = `+${slaSlider.value} sec`;
+      slaLabel.textContent = `+${slaSlider.value}s`;
       if (startPt && endPt) fetchAndRender();
     });
 
@@ -361,8 +958,66 @@
       if (startPt && endPt) fetchAndRender();
     });
 
-    document.getElementById("presetBtn").addEventListener("click", loadPreset);
     document.getElementById("resetBtn").addEventListener("click", clearMap);
+
+    document.getElementById("viewScopeBtn").addEventListener("click", () => {
+      viewingIndia = !viewingIndia;
+      const btn = document.getElementById("viewScopeBtn");
+      if (viewingIndia) {
+        map.fitBounds(INDIA_BOUNDS, { padding: [20, 20] });
+        btn.textContent = "Focus Pilot";
+      } else {
+        if (pilotBounds) map.fitBounds(pilotBounds, { padding: [30, 30] });
+        btn.textContent = "View India";
+      }
+    });
+
+    document.getElementById("darkMapBtn").addEventListener("click", () => {
+      document.getElementById("darkMapBtn").classList.add("active");
+      document.getElementById("satMapBtn").classList.remove("active");
+      if (map.hasLayer(satImagery)) map.removeLayer(satImagery);
+      if (map.hasLayer(satLabels)) map.removeLayer(satLabels);
+      if (!map.hasLayer(darkTiles)) darkTiles.addTo(map);
+    });
+
+    document.getElementById("satMapBtn").addEventListener("click", () => {
+      document.getElementById("satMapBtn").classList.add("active");
+      document.getElementById("darkMapBtn").classList.remove("active");
+      if (map.hasLayer(darkTiles)) map.removeLayer(darkTiles);
+      if (!map.hasLayer(satImagery)) satImagery.addTo(map);
+      if (!map.hasLayer(satLabels)) satLabels.addTo(map);
+    });
+
+    toggleDrawerBtn.addEventListener("click", () => {
+      const collapsed = drawer.classList.toggle("collapsed");
+      toggleDrawerBtn.textContent = collapsed ? "Expand" : "Minimize";
+    });
+
+    document.getElementById("tabProfile").addEventListener("click", () => {
+      document.getElementById("tabProfile").classList.add("active");
+      document.getElementById("tabJunctions").classList.remove("active");
+      document.getElementById("tabProfile").setAttribute("aria-selected", "true");
+      document.getElementById("tabJunctions").setAttribute("aria-selected", "false");
+      document.getElementById("panelProfile").style.display = "flex";
+      document.getElementById("panelJunctions").style.display = "none";
+      if (drawer.classList.contains("collapsed")) {
+        drawer.classList.remove("collapsed");
+        toggleDrawerBtn.textContent = "Minimize";
+      }
+    });
+
+    document.getElementById("tabJunctions").addEventListener("click", () => {
+      document.getElementById("tabJunctions").classList.add("active");
+      document.getElementById("tabProfile").classList.remove("active");
+      document.getElementById("tabJunctions").setAttribute("aria-selected", "true");
+      document.getElementById("tabProfile").setAttribute("aria-selected", "false");
+      document.getElementById("panelProfile").style.display = "none";
+      document.getElementById("panelJunctions").style.display = "block";
+      if (drawer.classList.contains("collapsed")) {
+        drawer.classList.remove("collapsed");
+        toggleDrawerBtn.textContent = "Minimize";
+      }
+    });
 
     init();
   </script>

@@ -41,6 +41,16 @@ def safe_float(val, default=0.0):
         return default
 
 
+def extract_street_name(edge_data):
+    name = edge_data.get("name")
+    if isinstance(name, list):
+        name = " / ".join(str(n) for n in name if n)
+    if name is None or (isinstance(name, float) and math.isnan(name)):
+        return "Unnamed Road"
+    s = str(name).strip()
+    return s if s and s.lower() != "nan" else "Unnamed Road"
+
+
 def extract_speed_kmh(edge_data):
     ms = edge_data.get("maxspeed")
     if isinstance(ms, list):
@@ -222,6 +232,7 @@ valid_end_nodes = [(n, float(G.nodes[n]["y"]), float(G.nodes[n]["x"])) for n in 
 lats = [y for _, y, _ in valid_start_nodes]
 lons = [x for _, _, x in valid_start_nodes]
 MAP_CENTER = [float(np.mean(lats)), float(np.mean(lons))]
+PILOT_BOUNDS = [[float(min(lats)), float(min(lons))], [float(max(lats)), float(max(lons))]]
 
 
 def snap_to_edge(lat: float, lon: float, is_start: bool):
@@ -238,6 +249,7 @@ def eval_path(path, risk_key: str, ksi_key: str):
     rt = 0
     dist_m = 0.0
     max_ksi = 0.0
+    turn_risks = []
     hazards = {}
 
     # Add first segment distance & time
@@ -252,17 +264,21 @@ def eval_path(path, risk_key: str, ksi_key: str):
         rk += e_data[risk_key]
         rt += e_data["unguarded_right"]
         max_ksi = max(max_ksi, e_data[ksi_key])
+        turn_risks.append(round(e_data[risk_key], 3))
 
         u, v, k = path[i + 1]
-        dist_m += safe_float(G[u][v][k].get("length"), 0.0)
+        out_edata = G[u][v][k]
+        dist_m += safe_float(out_edata.get("length"), 0.0)
 
         if e_data["unguarded_right"]:
             jn = e_data["junction_node"]
             hazards[jn] = {
                 "lat": float(G.nodes[jn]["y"]),
                 "lon": float(G.nodes[jn]["x"]),
+                "road_name": extract_street_name(out_edata),
                 "speed_kmh": e_data["speed_kmh"],
                 "p_ksi": round(e_data[ksi_key], 3),
+                "risk_score": round(e_data[risk_key], 2),
             }
 
     return {
@@ -272,6 +288,7 @@ def eval_path(path, risk_key: str, ksi_key: str):
         "unguarded_rights": rt,
         "dist_km": dist_m / 1000.0,
         "max_ksi": max_ksi,
+        "turn_risks": turn_risks,
         "hazards": hazards,
     }
 
@@ -330,6 +347,7 @@ def compute_routes(start_edge, end_edge, sla_budget_sec: float, night: bool):
             "risk_score": round(fast_eval["risk"], 1),
             "unguarded_rights": fast_eval["unguarded_rights"],
             "max_p_ksi": round(fast_eval["max_ksi"], 3),
+            "turn_risks": fast_eval["turn_risks"],
         },
         "safe": {
             "coords": path_to_coords(best_safe["path"]),
@@ -338,6 +356,7 @@ def compute_routes(start_edge, end_edge, sla_budget_sec: float, night: bool):
             "risk_score": round(best_safe["risk"], 1),
             "unguarded_rights": best_safe["unguarded_rights"],
             "max_p_ksi": round(best_safe["max_ksi"], 3),
+            "turn_risks": best_safe["turn_risks"],
         },
         "delta": {
             "extra_sec": round(best_safe["time_sec"] - fast_eval["time_sec"], 1),
@@ -377,7 +396,62 @@ def find_showcase_preset():
     return best_pair
 
 
+def build_presets(showcase):
+    presets = [{"label": "Showcase Corridor", **showcase}]
+    rng = random.Random(108)
+    nodes = list(DG.nodes())
+    med_best = None
+    med_score = -1.0
+    short_best = None
+    short_score = -1.0
+
+    for _ in range(120):
+        s, t = rng.sample(nodes, 2)
+        try:
+            res = compute_routes(s, t, sla_budget_sec=60.0, night=True)
+        except nx.NetworkXNoPath:
+            continue
+        ft = res["fastest"]["time_sec"]
+        ra = res["delta"]["rights_avoided"]
+        rr = res["delta"]["risk_reduction_pct"]
+        if ra < 1:
+            continue
+        pair = {
+            "start": [float(G.nodes[s[0]]["y"]), float(G.nodes[s[0]]["x"])],
+            "end": [float(G.nodes[t[1]]["y"]), float(G.nodes[t[1]]["x"])],
+        }
+        if 180.0 <= ft <= 340.0 and ra >= 2:
+            sc = rr + 10.0 * ra
+            if sc > med_score:
+                med_score = sc
+                med_best = pair
+        elif 75.0 <= ft < 180.0 and ra >= 1:
+            sc = rr + 10.0 * ra
+            if sc > short_score:
+                short_score = sc
+                short_best = pair
+
+    if med_best:
+        presets.append({"label": "Cross-Arterial Delivery", **med_best})
+    else:
+        presets.append({
+            "label": "Cross-Arterial Delivery",
+            "start": [MAP_CENTER[0] - 0.006, MAP_CENTER[1] - 0.005],
+            "end": [MAP_CENTER[0] + 0.005, MAP_CENTER[1] + 0.006],
+        })
+    if short_best:
+        presets.append({"label": "Short Urban Hop", **short_best})
+    else:
+        presets.append({
+            "label": "Short Urban Hop",
+            "start": [MAP_CENTER[0] - 0.003, MAP_CENTER[1] + 0.002],
+            "end": [MAP_CENTER[0] + 0.003, MAP_CENTER[1] - 0.002],
+        })
+    return presets
+
+
 SHOWCASE_PRESET = find_showcase_preset()
+PRESETS = build_presets(SHOWCASE_PRESET)
 print(f"[READY] Turn-graph: {DG.number_of_nodes():,} segments, {DG.number_of_edges():,} ML-scored turns.")
 
 
@@ -390,10 +464,12 @@ def serve_index():
 def get_meta():
     return {
         "center": MAP_CENTER,
+        "pilot_bounds": PILOT_BOUNDS,
         "segments": DG.number_of_nodes(),
         "turns": DG.number_of_edges(),
         "pi_india": PI_INDIA,
         "preset": SHOWCASE_PRESET,
+        "presets": PRESETS,
     }
 
 
